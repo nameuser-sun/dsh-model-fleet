@@ -65,7 +65,27 @@ Cordis patch，跟手改 YAML 完全等价。
           - id: glm-5.3-flash
 ```
 
-密钥走 `apiKeyEnv` 引用环境变量或 dsh 凭据存储，**不要写进配置**。
+## API key 在哪
+
+**不在成员表里，也不该在。** key 属于 provider（一个 endpoint 一把钥匙），不属于成员：
+
+```yaml
+zhipu:                        # ← 一个 provider
+  apiKeyEnv: ZHIPU_API_KEY    # ← 只是引用名，不是密钥本身
+  models:
+    - id: glm-5.3-flash       # ← 两个模型共用上面那一把 key
+    - id: glm-5.3-flashx
+```
+
+密钥值存在 DSH 的凭据存储里，配置文件里只有引用名。所以：
+
+- **配 provider（含 key）**：设置里的模型页，或者直接编辑 `llm-pi-ai` 的 `providers`。
+- **在编队里加人**：只填 provider 的名字。面板会把它做成候选列表，不用背。
+- **成员卡标红「这个 provider 没有注册」**：说明你填的名字没有对应的 provider，调用会失败——
+  不是 key 错了，是 provider 没配。
+
+如果每个成员各带一个 key 字段，同一把 key 会在 patch 里出现 N 份明文，改一次要改 N 处。
+这也是为什么插件自己没有密钥输入框。
 
 ### 成员字段
 

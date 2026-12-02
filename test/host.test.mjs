@@ -119,6 +119,12 @@ function makeCtx({ members, defaultModel = { provider: 'tokenrs', model: 'deepse
       }
       if (service === 'llm') {
         return {
+          listProviders: () => [
+            { id: 'ollama', name: 'young Qwen', getModels: () => [{ id: 'qwen2.5-coder:14b' }, { id: 'deepseek-r1:7b' }] },
+            { id: 'zhipu', displayName: '智谱GLM-Coding', models: [{ id: 'glm-5.3-flash' }] },
+            { getModels: () => [] },
+          ],
+          listConfigurableProviders: () => [{ id: 'dormant', displayName: '配了但没启用' }],
           stream(options) {
             state.streams.push(options)
             const chunks = reply ?? [
@@ -238,6 +244,14 @@ console.log('\n[1] 正常配置')
   check('面板路由带成员表', Array.isArray(payload.members) && payload.members.length === 2, `got ${payload.members?.length}`)
   check('面板路由带主模型', payload.main?.model === 'deepseek-v4.1-flash')
   check('成员表带上限字段', payload.members[0].maxTokens === 4096 && payload.members[0].timeoutMs === 180000)
+
+  check('带上 provider 目录', Array.isArray(payload.providers) && payload.providers.length === 3, JSON.stringify(payload.providers))
+  const byId = Object.fromEntries(payload.providers.map((p) => [p.id, p]))
+  check('provider 带显示名', byId.zhipu.label === '智谱GLM-Coding', byId.zhipu.label)
+  check('provider 带模型表', byId.ollama.models.length === 2 && byId.ollama.models[0] === 'qwen2.5-coder:14b')
+  check('provider 目录里没有函数', byId.ollama.getModels === undefined)
+  check('没 id 的 provider 被跳过', payload.providers.length === 3)
+  check('声明未启用的标 dormant', byId.dormant && byId.dormant.dormant === true)
 
   const put = await call(state.routes[0].handler, { method: 'PUT' })
   check('PUT 被拒绝', put.statusCode === 405, String(put.statusCode))

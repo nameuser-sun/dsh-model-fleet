@@ -310,6 +310,10 @@ const TWO_MEMBERS = {
     { id: 'qwen', label: '本地 Qwen', provider: 'ollama', model: 'qwen2.5-coder:14b', note: '写代码', maxTokens: 2048 },
     { id: 'r1', label: '本地 R1', provider: 'ollama-local', model: 'deepseek-r1:7b', note: '', maxTokens: 4096 },
   ],
+  providers: [
+    { id: 'ollama', label: 'young Qwen', models: ['qwen2.5-coder:14b'] },
+    { id: 'zhipu', label: '智谱GLM-Coding', models: ['glm-5.3-flash', 'glm-5.3-flashx'] },
+  ],
   calls: [],
 }
 
@@ -438,6 +442,50 @@ const TWO_MEMBERS = {
   tree = await view.render()
   check('显示服务端错误', textOf(tree).includes('duplicate member id'))
   check('表单还开着', inputs(tree).length === 5)
+}
+
+// ── 10. provider 目录与 key 说明 ─────────────────────────────────────────
+console.log('\n[10] provider 目录')
+{
+  const view = mountPage(async () => okResponse(TWO_MEMBERS))
+  let tree = await view.render()
+  const text = textOf(tree)
+  check('未注册的 provider 被标出来', text.includes('这个 provider 没有注册'))
+  check('只标未注册的那一个', text.split('这个 provider 没有注册').length - 1 === 1, String(text.split('这个 provider 没有注册').length - 1))
+  check('成员卡不出现 api key 输入框', !text.includes('apiKey') && !text.includes('API key'))
+
+  button(tree, '添加成员').props.onClick()
+  tree = await view.render()
+  const all = inputs(tree)
+  const providerInput = all.find((node) => node.props.list === 'fleet-providers')
+  check('provider 字段挂了候选列表', Boolean(providerInput))
+  check('候选列表里是已注册的 provider', Boolean(find(tree, (n) => n.type === 'datalist' && n.props.id === 'fleet-providers')))
+
+  // 选了 provider 之后，model 字段也应该有候选
+  providerInput.props.onChange({ target: { value: 'zhipu' } })
+  tree = await view.render()
+  const modelInput = inputs(tree).find((node) => node.props.list === 'fleet-models')
+  check('model 字段按 provider 给候选', Boolean(modelInput))
+  const options = find(tree, (n) => n.type === 'option').map((n) => n.props.value)
+  check('候选里有该 provider 的模型', options.includes('glm-5.3-flash') && options.includes('glm-5.3-flashx'), JSON.stringify(options))
+  check('表单里说明了 key 在哪配', textOf(tree).includes('api key 不在成员表里'))
+
+  // 手填一个目录里没有的 provider 也照样能填
+  inputs(tree).find((node) => node.props.list === 'fleet-providers').props.onChange({ target: { value: 'brand-new' } })
+  tree = await view.render()
+  const kept = inputs(tree).find((node) => node.props.list === 'fleet-providers')
+  check('手填未注册的 provider 不被拦', kept && kept.props.value === 'brand-new', kept && kept.props.value)
+}
+
+{
+  // 目录读不到时不要乱标
+  const noDirectory = { ...TWO_MEMBERS, providers: [] }
+  const view = mountPage(async () => okResponse(noDirectory))
+  const tree = await view.render()
+  check('目录为空时不标未注册', !textOf(tree).includes('这个 provider 没有注册'))
+  button(tree, '添加成员').props.onClick()
+  const after = await view.render()
+  check('目录为空时 provider 仍是纯手填', !inputs(after).some((node) => node.props.list === 'fleet-providers'))
 }
 
 console.log(failures === 0 ? '\n全部通过' : `\n${failures} 项失败`)
