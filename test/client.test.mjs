@@ -303,6 +303,11 @@ function inputs(tree) {
   return find(tree, (n) => n.type === 'input')
 }
 
+// 按字段名取，不靠位置：表单顺序会变，字段名不会。
+function field(tree, key) {
+  return find(tree, (n) => n.type === 'input' && n.props.name === key)[0]
+}
+
 const TWO_MEMBERS = {
   ok: true,
   main: { provider: 'tokenrs', model: 'deepseek-v4.1-flash' },
@@ -335,18 +340,21 @@ const TWO_MEMBERS = {
   button(tree, '添加成员').props.onClick()
   tree = await view.render()
   check('出现 5 个输入框', inputs(tree).length === 5, `got ${inputs(tree).length}`)
+  const order = inputs(tree).map((node) => node.props.name)
+  check('第一个框是名称，不是 id', order[0] === 'label', JSON.stringify(order))
+  check('id 排在最后（它是可选项）', order[order.length - 1] === 'id', JSON.stringify(order))
   check('保存按钮初始被禁用', Boolean(button(tree, '保存')) && button(tree, '保存').props.disabled === true)
   check('提示 provider/model 必填', textOf(tree).includes('provider 和 model 必填'))
 
-  inputs(tree)[0].props.onChange({ target: { value: 'glm' } })
+  field(tree, 'id').props.onChange({ target: { value: 'glm' } })
   tree = await view.render()
-  inputs(tree)[1].props.onChange({ target: { value: 'GLM 视觉' } })
+  field(tree, 'label').props.onChange({ target: { value: 'GLM 视觉' } })
   tree = await view.render()
-  inputs(tree)[2].props.onChange({ target: { value: 'zhipu' } })
+  field(tree, 'provider').props.onChange({ target: { value: 'zhipu' } })
   tree = await view.render()
-  inputs(tree)[3].props.onChange({ target: { value: 'glm-5.3-flash' } })
+  field(tree, 'model').props.onChange({ target: { value: 'glm-5.3-flash' } })
   tree = await view.render()
-  inputs(tree)[4].props.onChange({ target: { value: '看图' } })
+  field(tree, 'note').props.onChange({ target: { value: '看图' } })
   tree = await view.render()
 
   check('填齐后保存按钮可用', button(tree, '保存').props.disabled === false)
@@ -384,9 +392,9 @@ const TWO_MEMBERS = {
   editButtons[0].props.onClick()
   tree = await view.render()
   const values = inputs(tree).map((node) => node.props.value)
-  check('编辑预填当前值', values[0] === 'qwen' && values[2] === 'ollama', JSON.stringify(values))
+  check('编辑预填当前值', field(tree, 'id').props.value === 'qwen' && field(tree, 'provider').props.value === 'ollama', JSON.stringify(inputs(tree).map((n) => n.props.value)))
 
-  inputs(tree)[1].props.onChange({ target: { value: '改名了' } })
+  field(tree, 'label').props.onChange({ target: { value: '改名了' } })
   tree = await view.render()
   button(tree, '保存').props.onClick()
   await view.render()
@@ -434,9 +442,9 @@ const TWO_MEMBERS = {
   let tree = await view.render()
   button(tree, '添加成员').props.onClick()
   tree = await view.render()
-  inputs(tree)[2].props.onChange({ target: { value: 'ollama' } })
+  field(tree, 'provider').props.onChange({ target: { value: 'ollama' } })
   tree = await view.render()
-  inputs(tree)[3].props.onChange({ target: { value: 'qwen2.5-coder:14b' } })
+  field(tree, 'model').props.onChange({ target: { value: 'qwen2.5-coder:14b' } })
   tree = await view.render()
   button(tree, '保存').props.onClick()
   tree = await view.render()
@@ -496,12 +504,12 @@ console.log('\n[11] id 校验')
   button(tree, '添加成员').props.onClick()
   tree = await view.render()
 
-  const idInput = () => inputs(tree)[0]
+  const idInput = () => field(tree, 'id')
   check('id 占位符给出留空时会用的 id', idInput().props.placeholder === 'member', idInput().props.placeholder)
 
-  inputs(tree)[2].props.onChange({ target: { value: 'zhipu' } })
+  field(tree, 'provider').props.onChange({ target: { value: 'zhipu' } })
   tree = await view.render()
-  inputs(tree)[3].props.onChange({ target: { value: 'glm-5.3-flash' } })
+  field(tree, 'model').props.onChange({ target: { value: 'glm-5.3-flash' } })
   tree = await view.render()
   check('一看就知道会生成什么 id', idInput().props.placeholder === 'zhipu-glm-5.3-flash', idInput().props.placeholder)
   check('留空不拦保存', button(tree, '保存').props.disabled === false)
