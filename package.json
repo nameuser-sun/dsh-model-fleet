@@ -4,6 +4,14 @@
   "description": "One main model, many specialists. The main model hands off only what it cannot do and reports the result for you. · 一主多副的模型编队：主模型办不到的事交给副模型，结果由主模型汇报",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/user-sun/dsh-model-fleet.git"
+  },
+  "homepage": "https://github.com/user-sun/dsh-model-fleet#readme",
+  "bugs": {
+    "url": "https://github.com/user-sun/dsh-model-fleet/issues"
+  },
   "keywords": [
     "dsh",
     "dsh-plugin",
