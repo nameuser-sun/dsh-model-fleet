@@ -91,7 +91,7 @@ zhipu:                        # ← 一个 provider
 
 | 字段 | 默认 | 含义 |
 |---|---|---|
-| `id` | 由 provider/model 生成 | 主模型调用时用的名字 |
+| `id` | 由 provider/model 生成 | 主模型调用时用的名字，只用 ASCII（`a-z 0-9 . _ -`，≤40）；留空自动生成 |
 | `label` | `provider/model` | 展示名 |
 | `provider` | 必填 | 已注册的 llm provider |
 | `model` | 必填 | 该 provider 下的模型 id |
