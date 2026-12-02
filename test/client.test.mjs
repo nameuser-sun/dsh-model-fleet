@@ -488,5 +488,39 @@ console.log('\n[10] provider 目录')
   check('目录为空时 provider 仍是纯手填', !inputs(after).some((node) => node.props.list === 'fleet-providers'))
 }
 
+// ── 11. id 输入即时校验 ──────────────────────────────────────────────────
+console.log('\n[11] id 校验')
+{
+  const view = mountPage(async () => okResponse(TWO_MEMBERS))
+  let tree = await view.render()
+  button(tree, '添加成员').props.onClick()
+  tree = await view.render()
+
+  const idInput = () => inputs(tree)[0]
+  check('id 占位符给出留空时会用的 id', idInput().props.placeholder === 'member', idInput().props.placeholder)
+
+  inputs(tree)[2].props.onChange({ target: { value: 'zhipu' } })
+  tree = await view.render()
+  inputs(tree)[3].props.onChange({ target: { value: 'glm-5.3-flash' } })
+  tree = await view.render()
+  check('一看就知道会生成什么 id', idInput().props.placeholder === 'zhipu-glm-5.3-flash', idInput().props.placeholder)
+  check('留空不拦保存', button(tree, '保存').props.disabled === false)
+
+  // 输入中文：立刻报错并禁用保存，不等服务端
+  idInput().props.onChange({ target: { value: '本地 Qwen' } })
+  tree = await view.render()
+  check('非法 id 当场提示', textOf(tree).includes('id 只能用英文字母、数字、点、下划线、短横线'))
+  check('非法 id 禁用保存', button(tree, '保存').props.disabled === true)
+
+  idInput().props.onChange({ target: { value: 'local-qwen' } })
+  tree = await view.render()
+  check('改回合法就恢复', button(tree, '保存').props.disabled === false)
+  check('提示消失', !textOf(tree).includes('id 只能用英文字母'))
+
+  idInput().props.onChange({ target: { value: 'a'.repeat(41) } })
+  tree = await view.render()
+  check('超过 40 字也拦', button(tree, '保存').props.disabled === true)
+}
+
 console.log(failures === 0 ? '\n全部通过' : `\n${failures} 项失败`)
 process.exitCode = failures === 0 ? 0 : 1

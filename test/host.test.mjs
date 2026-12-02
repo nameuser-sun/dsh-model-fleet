@@ -445,13 +445,24 @@ console.log('\n[7] 写入成员表')
   const dup = await post({ members: [{ id: 'a', provider: 'p', model: 'm' }, { id: 'a', provider: 'p', model: 'n' }] })
   check('重复 id 返回 400', dup.statusCode === 400)
 
-  const badId = await post({ members: [{ id: 'a b', provider: 'p', model: 'm' }] })
+  const badId = await post({ members: [{ id: '本地 Qwen', provider: 'p', model: 'm' }] })
   check('非法 id 返回 400', badId.statusCode === 400)
+  const badIdMsg = String(json(badId).error)
+  check('报错点出是哪个值', badIdMsg.includes('本地 Qwen'), badIdMsg)
+  check('报错给出可用的替代 id', badIdMsg.includes('p-m'), badIdMsg)
+  check('报错是中文字段名', badIdMsg.includes('members[0].id'), badIdMsg)
 
   const notArray = await post({ members: 'nope' })
   check('members 非数组返回 400', notArray.statusCode === 400)
 
   check('失败时不写盘', state.written.length === 1, String(state.written.length))
+
+  // 带冒号的模型名（ollama 的 tag）不该拼出非法 id
+  const colon = await post({ members: [{ provider: 'ollama', model: 'qwen2.5-coder:14b' }] })
+  check('带冒号的模型也能自动出 id', json(colon).members[0].id === 'ollama-qwen2.5-coder-14b', json(colon).members[0].id)
+
+  const chinese = await post({ members: [{ provider: '本地', model: '模型' }] })
+  check('全中文也有兜底 id', json(chinese).members[0].id === 'member', json(chinese).members[0].id ?? '(no id)')
 }
 
 // ── 8. 没有 configEditor ─────────────────────────────────────────────────
