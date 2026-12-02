@@ -1,0 +1,14 @@
+# 依赖与构建产物
+node_modules/
+dist/
+*.tgz
+
+# 本地测试与临时文件
+_smoke.mjs
+*.local.*
+.DS_Store
+Thumbs.db
+
+# 编辑器
+.vscode/
+.idea/

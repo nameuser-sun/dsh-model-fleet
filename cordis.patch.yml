@@ -1,0 +1,24 @@
+# model-fleet 的 loader 行。
+#
+# 这个文件随包发布，是「装好就能用」的默认配置。用户自己的覆盖写在 profile 的
+# cordis.patch.yml 里——匹配到同一个 id 时，那份 config 会**整体替换**这里的 config，
+# 所以覆盖时要把 members 整个重写一遍，而不是只写想改的那一项。
+- insert:
+    - id: model-fleet
+      name: dsh-model-fleet
+      config:
+        # 例子：把已经注册好的 provider/model 接成副模型。
+        # provider 必须已经由某个 llm 适配器插件注册（llm-pi-ai 等）。
+        # 这里是本地 ollama，不花钱、不联网；换成你自己的即可。
+        members:
+          - id: qwen
+            label: 本地 Qwen 代码手
+            provider: ollama
+            model: qwen2.5-coder:14b
+            note: 本地跑的代码模型，免费；适合写小段代码、改格式、批量重写
+            maxTokens: 2048
+          # - id: glm
+          #   label: GLM 视觉副手
+          #   provider: zhipu
+          #   model: glm-5.3-flash
+          #   note: 看图、读长文档、把杂乱信息整理成结构化结论

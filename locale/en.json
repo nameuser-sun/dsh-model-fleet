@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Model fleet",
+    "description": "One main model with specialist members. The main model delegates only what it cannot do and reports the result."
+  }
+}
