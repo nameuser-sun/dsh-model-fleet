@@ -1,8 +1,10 @@
-﻿/**
+/**
  * 本地冒烟测试：用假的 ctx 跑 lib/index.js 的 apply()。
  * 验证点：配置规整、工具 schema 落在 harness 支持的子集里、委派循环、
  *         名册文本、面板路由、空成员时不注册工具。
  */
+import { EventEmitter } from 'node:events'
+
 import { apply, inject, name } from '../lib/index.js'
 
 let failures = 0
@@ -56,8 +58,8 @@ function validateSchema(node, path, out) {
 }
 
 // —— 假 ctx ——
-function makeCtx({ members, defaultModel = { provider: 'tokenrs', model: 'deepseek-v4.1-flash' }, reply } = {}) {
-  const state = { tools: [], sections: [], routes: [], logs: [], effects: [], streams: [], disposed: 0 }
+function makeCtx({ members, defaultModel = { provider: 'tokenrs', model: 'deepseek-v4.1-flash' }, reply, withEditor = true } = {}) {
+  const state = { tools: [], sections: [], routes: [], logs: [], effects: [], streams: [], written: [], disposed: 0 }
   const ctx = {
     logger: () => ({
       info: (...a) => state.logs.push(['info', ...a]),
@@ -106,6 +108,15 @@ function makeCtx({ members, defaultModel = { provider: 'tokenrs', model: 'deepse
       if (service === 'agentDefaultModel') {
         return { currentSelection: () => defaultModel }
       }
+      if (service === 'configEditor') {
+        if (!withEditor) return undefined
+        return {
+          entries: () => [{ options: { id: 'model-fleet' }, fiber: {} }],
+          async edit(entry, change) {
+            state.written.push(change({}, { other: 'kept' }))
+          },
+        }
+      }
       if (service === 'llm') {
         return {
           stream(options) {
@@ -138,14 +149,52 @@ function makeCtx({ members, defaultModel = { provider: 'tokenrs', model: 'deepse
 }
 
 function fakeRes() {
-  const res = { statusCode: 0, headers: {}, body: '' }
+  const res = { statusCode: 0, headers: {}, body: '', ended: false }
   res.setHeader = (k, v) => {
     res.headers[k.toLowerCase()] = v
   }
   res.end = (payload) => {
-    res.body = payload
+    res.body = payload ?? ''
+    res.ended = true
   }
   return res
+}
+
+/** 假 req：GET 用不上流，POST 需要真的 emit data/end。 */
+function fakeReq({ method = 'GET', headers = {}, body = null, remote = '127.0.0.1' } = {}) {
+  const emitter = new EventEmitter()
+  const req = Object.assign(emitter, {
+    method,
+    headers,
+    url: '/dsh-model-fleet/api/members',
+    socket: { remoteAddress: remote },
+    destroy() {},
+  })
+  queueMicrotask(() => {
+    if (body === null) {
+      emitter.emit('end')
+      return
+    }
+    emitter.emit('data', Buffer.from(typeof body === 'string' ? body : JSON.stringify(body)))
+    emitter.emit('end')
+  })
+  return req
+}
+
+const LOCAL = { host: '127.0.0.1:50511' }
+
+async function call(handler, options) {
+  const res = fakeRes()
+  await handler(fakeReq({ headers: LOCAL, ...options }), res)
+  return res
+}
+
+function json(res) {
+  try {
+    return JSON.parse(res.body)
+  } catch {
+    return { _raw: res.body }
+  }
 }
 
 // ── 1. 正常配置 ──────────────────────────────────────────────────────────
@@ -184,26 +233,20 @@ console.log('\n[1] 正常配置')
   check('名册要求主模型自己汇报', roster.includes('Never tell the user'))
 
   // 路由
-  const res = fakeRes()
-  state.routes[0].handler(
-    { method: 'GET', headers: { host: '127.0.0.1:50511' }, socket: { remoteAddress: '127.0.0.1' } },
-    res,
-  )
-  const payload = JSON.parse(res.body)
+  const payload = json(await call(state.routes[0].handler))
   check('面板路由返回 ok', payload.ok === true)
   check('面板路由带成员表', Array.isArray(payload.members) && payload.members.length === 2, `got ${payload.members?.length}`)
   check('面板路由带主模型', payload.main?.model === 'deepseek-v4.1-flash')
+  check('成员表带上限字段', payload.members[0].maxTokens === 4096 && payload.members[0].timeoutMs === 180000)
 
-  const res2 = fakeRes()
-  state.routes[0].handler({ method: 'POST', headers: {}, socket: { remoteAddress: '127.0.0.1' } }, res2)
-  check('非 GET 被拒绝', res2.statusCode === 405, String(res2.statusCode))
+  const put = await call(state.routes[0].handler, { method: 'PUT' })
+  check('PUT 被拒绝', put.statusCode === 405, String(put.statusCode))
 
-  const res3 = fakeRes()
-  state.routes[0].handler(
-    { method: 'GET', headers: { host: '127.0.0.1:50511', origin: 'https://evil.example' }, socket: { remoteAddress: '127.0.0.1' } },
-    res3,
-  )
-  check('跨源请求被拒绝', res3.statusCode === 403, String(res3.statusCode))
+  const cross = await call(state.routes[0].handler, { headers: { ...LOCAL, origin: 'https://evil.example' } })
+  check('跨源请求被拒绝', cross.statusCode === 403, String(cross.statusCode))
+
+  const remote = await call(state.routes[0].handler, { remote: '10.0.0.5' })
+  check('非回环请求被拒绝', remote.statusCode === 403, String(remote.statusCode))
 }
 
 // ── 2. 委派一次 ──────────────────────────────────────────────────────────
@@ -229,9 +272,7 @@ console.log('\n[2] 委派一次')
   check('render 返回 text block', Array.isArray(rendered) && rendered[0].type === 'text' && rendered[0].text === value.text)
 
   // 台账
-  const res = fakeRes()
-  state.routes[0].handler({ method: 'GET', headers: { host: '127.0.0.1:50511' }, socket: { remoteAddress: '127.0.0.1' } }, res)
-  const payload = JSON.parse(res.body)
+  const payload = json(await call(state.routes[0].handler))
   check('台账记录了一次成功调用', payload.calls.length === 1 && payload.calls[0].ok === true)
   check('台账带上 token 数', payload.calls[0].inputTokens === 12)
 }
@@ -296,9 +337,8 @@ console.log('\n[4] 没有任何成员')
   check('仍然注册面板路由', state.routes.length === 1)
   check('日志说明了原因', state.logs.some(([lvl, msg]) => lvl === 'warn' && String(msg).includes('ask_member')))
 
-  const res = fakeRes()
-  state.routes[0].handler({ method: 'GET', headers: { host: 'h' }, socket: { remoteAddress: '127.0.0.1' } }, res)
-  check('面板显示空成员表', JSON.parse(res.body).members.length === 0)
+  const emptyPayload = json(await call(state.routes[0].handler))
+  check('面板显示空成员表', emptyPayload.members.length === 0)
 }
 
 // ── 5. 缺服务 ────────────────────────────────────────────────────────────
@@ -343,6 +383,76 @@ console.log('\n[6] 集成抛错不向上传播')
   check('apply 不抛错', threw === null, threw && threw.message)
   check('工具仍然注册成功', state.tools.length === 1)
   check('留下了 warn 说明', state.logs.filter(([l]) => l === 'warn').length >= 2)
+}
+
+// ── 7. 面板写入成员表 ────────────────────────────────────────────────────
+console.log('\n[7] 写入成员表')
+{
+  const { ctx, state } = makeCtx()
+  apply(ctx, { members: [{ id: 'qwen', provider: 'ollama', model: 'qwen2.5-coder:14b' }] })
+  const route = state.routes[0].handler
+  const post = (body, headers = {}) =>
+    call(route, { method: 'POST', headers: { ...LOCAL, 'content-type': 'application/json', ...headers }, body })
+
+  const good = await post({
+    members: [
+      { id: 'qwen', label: '本地 Qwen', provider: 'ollama', model: 'qwen2.5-coder:14b', maxTokens: 1024 },
+      { provider: 'zhipu', model: 'glm-5.3-flash', note: '看图' },
+    ],
+  })
+  const written = json(good)
+  check('写入返回 200', good.statusCode === 200, String(good.statusCode))
+  check('落盘调用了一次 configEditor.edit', state.written.length === 1)
+  check('保留其它字段', state.written[0].other === 'kept')
+  check('写入的是规范化后的成员表', state.written[0].members.length === 2)
+  check('自动补 id', state.written[0].members[1].id === 'zhipu-glm-5.3-flash', state.written[0].members[1].id)
+  check('保留 maxTokens', state.written[0].members[0].maxTokens === 1024)
+  check('响应回显新成员表', written.members.length === 2)
+
+  const afterWrite = json(await call(route))
+  check('GET 立刻看到新成员表', afterWrite.members.length === 2 && afterWrite.members[0].label === '本地 Qwen')
+  check('名单即时可见（不靠重挂）', afterWrite.members.some((m) => m.id === 'zhipu-glm-5.3-flash'))
+
+  const roster = state.sections[0].text()
+  check('名册也跟着变', roster.includes('zhipu/glm-5.3-flash') && roster.includes('本地 Qwen'))
+
+  // 校验
+  const badType = await call(route, { method: 'POST', headers: LOCAL, body: { members: [] } })
+  check('缺 content-type 被挡', badType.statusCode === 415, String(badType.statusCode))
+
+  const notJson = await call(route, { method: 'POST', headers: { ...LOCAL, 'content-type': 'application/json' }, body: '{oops' })
+  check('坏 JSON 返回 400', notJson.statusCode === 400, String(notJson.statusCode))
+  check('坏 JSON 提示清楚', String(json(notJson).error).includes('not valid JSON'))
+
+  const missingProvider = await post({ members: [{ model: 'x' }] })
+  check('缺 provider 返回 400', missingProvider.statusCode === 400)
+  check('指出是哪一行', String(json(missingProvider).error).includes('members[0].provider'))
+
+  const dup = await post({ members: [{ id: 'a', provider: 'p', model: 'm' }, { id: 'a', provider: 'p', model: 'n' }] })
+  check('重复 id 返回 400', dup.statusCode === 400)
+
+  const badId = await post({ members: [{ id: 'a b', provider: 'p', model: 'm' }] })
+  check('非法 id 返回 400', badId.statusCode === 400)
+
+  const notArray = await post({ members: 'nope' })
+  check('members 非数组返回 400', notArray.statusCode === 400)
+
+  check('失败时不写盘', state.written.length === 1, String(state.written.length))
+}
+
+// ── 8. 没有 configEditor ─────────────────────────────────────────────────
+console.log('\n[8] 没有 configEditor')
+{
+  const { ctx, state } = makeCtx({ withEditor: false })
+  apply(ctx, { members: [{ id: 'qwen', provider: 'ollama', model: 'qwen2.5-coder:14b' }] })
+  const res = await call(state.routes[0].handler, {
+    method: 'POST',
+    headers: { ...LOCAL, 'content-type': 'application/json' },
+    body: { members: [{ provider: 'ollama', model: 'qwen2.5-coder:14b' }] },
+  })
+  check('写入返回 500', res.statusCode === 500, String(res.statusCode))
+  check('提示 configEditor 不可用', String(json(res).error).includes('configEditor'))
+  check('读仍然可用', json(await call(state.routes[0].handler)).members.length === 1)
 }
 
 console.log(`\n元数据：name=${name} inject=${JSON.stringify(inject)}`)

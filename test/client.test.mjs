@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 本地冒烟测试：用假 window / 迷你 React 跑 lib/client.js 的工厂。
  * 验证点：bundle id、字典键对齐、两个 slot 注册、图标与页面渲染、空/错/正常三态。
  */
@@ -273,6 +273,171 @@ console.log('\n[8] 请求形状')
   check('打到正确的 API', captured.url === '/dsh-model-fleet/api/members', captured.url)
   check('带 same-origin 凭据', captured.init.credentials === 'same-origin')
   check('GET 方法', captured.init.method === 'GET')
+}
+
+// ── 9. 面板编辑 ──────────────────────────────────────────────────────────
+console.log('\n[9] 面板编辑')
+
+function mountPage(fetchImpl) {
+  reset()
+  globalThis.fetch = fetchImpl
+  const Page = state.main[0].component
+  const api = {
+    tree: null,
+    async render() {
+      api.tree = Page({})
+      await flush()
+      api.tree = Page({})
+      await flush()
+      return api.tree
+    },
+  }
+  return api
+}
+
+function button(tree, label) {
+  return find(tree, (n) => n.type === 'button' && textOf(n).trim() === label)[0]
+}
+
+function inputs(tree) {
+  return find(tree, (n) => n.type === 'input')
+}
+
+const TWO_MEMBERS = {
+  ok: true,
+  main: { provider: 'tokenrs', model: 'deepseek-v4.1-flash' },
+  members: [
+    { id: 'qwen', label: '本地 Qwen', provider: 'ollama', model: 'qwen2.5-coder:14b', note: '写代码', maxTokens: 2048 },
+    { id: 'r1', label: '本地 R1', provider: 'ollama-local', model: 'deepseek-r1:7b', note: '', maxTokens: 4096 },
+  ],
+  calls: [],
+}
+
+{
+  const posted = []
+  const view = mountPage(async (url, init) => {
+    if (init && init.method === 'POST') {
+      const body = JSON.parse(init.body)
+      posted.push({ url, init, body })
+      const members = body.members.map((m) => ({ ...m, maxTokens: 4096 }))
+      return { ok: true, status: 200, json: async () => ({ ok: true, members }) }
+    }
+    return okResponse(TWO_MEMBERS)
+  })
+
+  let tree = await view.render()
+  check('有「添加成员」按钮', Boolean(button(tree, '添加成员')))
+
+  button(tree, '添加成员').props.onClick()
+  tree = await view.render()
+  check('出现 5 个输入框', inputs(tree).length === 5, `got ${inputs(tree).length}`)
+  check('保存按钮初始被禁用', Boolean(button(tree, '保存')) && button(tree, '保存').props.disabled === true)
+  check('提示 provider/model 必填', textOf(tree).includes('provider 和 model 必填'))
+
+  inputs(tree)[0].props.onChange({ target: { value: 'glm' } })
+  tree = await view.render()
+  inputs(tree)[1].props.onChange({ target: { value: 'GLM 视觉' } })
+  tree = await view.render()
+  inputs(tree)[2].props.onChange({ target: { value: 'zhipu' } })
+  tree = await view.render()
+  inputs(tree)[3].props.onChange({ target: { value: 'glm-5.3-flash' } })
+  tree = await view.render()
+  inputs(tree)[4].props.onChange({ target: { value: '看图' } })
+  tree = await view.render()
+
+  check('填齐后保存按钮可用', button(tree, '保存').props.disabled === false)
+
+  button(tree, '保存').props.onClick()
+  await view.render()
+
+  check('发了一个 POST', posted.length === 1, String(posted.length))
+  check('POST 到同一个 API', posted[0].url === '/dsh-model-fleet/api/members', posted[0].url)
+  check('POST 方法', posted[0].init.method === 'POST')
+  check('带 content-type', String(posted[0].init.headers['content-type']).includes('application/json'))
+  check('提交的是整表', posted[0].body.members.length === 3, String(posted[0].body.members.length))
+  const added = posted[0].body.members[2]
+  check('提交新成员字段', added.id === 'glm' && added.provider === 'zhipu' && added.model === 'glm-5.3-flash')
+  check('原成员被原样带回', posted[0].body.members[0].maxTokens === 2048)
+
+  tree = await view.render()
+  check('保存后表单关闭', inputs(tree).length === 0)
+  check('新成员出现在列表', textOf(tree).includes('GLM 视觉'))
+}
+
+{
+  const posted = []
+  const view = mountPage(async (url, init) => {
+    if (init && init.method === 'POST') {
+      posted.push(JSON.parse(init.body))
+      return { ok: true, status: 200, json: async () => ({ ok: true, members: JSON.parse(init.body).members }) }
+    }
+    return okResponse(TWO_MEMBERS)
+  })
+  let tree = await view.render()
+  const editButtons = find(tree, (n) => n.type === 'button' && textOf(n).trim() === '编辑')
+  check('每个成员都有编辑按钮', editButtons.length === 2, String(editButtons.length))
+
+  editButtons[0].props.onClick()
+  tree = await view.render()
+  const values = inputs(tree).map((node) => node.props.value)
+  check('编辑预填当前值', values[0] === 'qwen' && values[2] === 'ollama', JSON.stringify(values))
+
+  inputs(tree)[1].props.onChange({ target: { value: '改名了' } })
+  tree = await view.render()
+  button(tree, '保存').props.onClick()
+  await view.render()
+
+  check('编辑后仍然两行', posted[0].members.length === 2)
+  check('改了 label', posted[0].members[0].label === '改名了')
+  check('provider/model 没动', posted[0].members[0].provider === 'ollama' && posted[0].members[0].model === 'qwen2.5-coder:14b')
+  check('保留 maxTokens', posted[0].members[0].maxTokens === 2048)
+}
+
+{
+  const posted = []
+  const view = mountPage(async (url, init) => {
+    if (init && init.method === 'POST') {
+      posted.push(JSON.parse(init.body))
+      return { ok: true, status: 200, json: async () => ({ ok: true, members: JSON.parse(init.body).members }) }
+    }
+    return okResponse(TWO_MEMBERS)
+  })
+  let tree = await view.render()
+  find(tree, (n) => n.type === 'button' && textOf(n).trim() === '删除')[0].props.onClick()
+  tree = await view.render()
+  check('先问一句再删', textOf(tree).includes('删掉这个成员？'))
+  check('没确认前不写盘', posted.length === 0)
+
+  button(tree, '取消').props.onClick()
+  tree = await view.render()
+  check('取消后回到普通状态', !textOf(tree).includes('删掉这个成员？'))
+
+  find(tree, (n) => n.type === 'button' && textOf(n).trim() === '删除')[0].props.onClick()
+  tree = await view.render()
+  button(tree, '确认删除').props.onClick()
+  await view.render()
+  check('确认后提交整表', posted.length === 1 && posted[0].members.length === 1)
+  check('删掉的是第一个', posted[0].members[0].id === 'r1')
+}
+
+{
+  const view = mountPage(async (url, init) => {
+    if (init && init.method === 'POST') {
+      return { ok: false, status: 400, json: async () => ({ ok: false, error: 'duplicate member id "qwen"' }) }
+    }
+    return okResponse(TWO_MEMBERS)
+  })
+  let tree = await view.render()
+  button(tree, '添加成员').props.onClick()
+  tree = await view.render()
+  inputs(tree)[2].props.onChange({ target: { value: 'ollama' } })
+  tree = await view.render()
+  inputs(tree)[3].props.onChange({ target: { value: 'qwen2.5-coder:14b' } })
+  tree = await view.render()
+  button(tree, '保存').props.onClick()
+  tree = await view.render()
+  check('显示服务端错误', textOf(tree).includes('duplicate member id'))
+  check('表单还开着', inputs(tree).length === 5)
 }
 
 console.log(failures === 0 ? '\n全部通过' : `\n${failures} 项失败`)

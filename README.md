@@ -20,13 +20,17 @@ dsh plugin --profile <你的 profile> add dsh-model-fleet
 
 或者在 Web GUI：**设置 → 插件 → 添加插件 → npm 包**，填 `dsh-model-fleet`。
 
-装好后左侧导航出现「模型编队」，里面能看到当前成员和最近的委派记录。
+装好后左侧导航出现「模型编队」，里面能看到主模型、成员表、最近的委派记录——**并且可以在这里
+直接加、改、删副模型**。
 
 ## 配
 
-成员表是纯配置。加一个副模型 = 加一行 `provider`/`model`，不改代码。
+两种方式，改的是同一份东西。
 
-编辑 profile 的 `cordis.patch.yml`：
+**1. 面板里点**：「模型编队」→「添加成员」，填 provider / model，保存。写回的是 profile 的
+Cordis patch，跟手改 YAML 完全等价。
+
+**2. 手改 profile 的 `cordis.patch.yml`**：加一个副模型 = 加一行 `provider`/`model`，不改代码。
 
 ```yaml
 - id: model-fleet
@@ -97,7 +101,10 @@ dsh plugin --profile <你的 profile> add dsh-model-fleet
   模型知道自己委派了，日志里有这一笔。
 - **委派不进会话 token 记账。** `ctx.llm.stream` 是直接调用，绕过了会话计量，所以插件
   自己记一份调用台账（只在内存里）。会话日志才是真相来源，插件不往里写新事件类型。
-- **成员表在配置里，不在插件自己的 JSON 文件里。** 用户的 patch 层能跨版本存活。
+- **成员表在配置里，不在插件自己的 JSON 文件里。** 面板写入走 DSH 的 `configEditor` 服务，
+  落到 profile 的 Cordis patch——和手改 YAML 是同一份数据，所以永远只有一个真相来源。
+  插件没有自己的存储文件。
+- **面板写盘后靠 loader 重新组合。** 没有「插件内存里的设置覆盖配置文件」这种双轨制。
 - **不改工具集就能扩展。** 加模型是加配置；真要接绘图/语音这种非聊天能力，才需要写
   driver（见下）。
 
@@ -107,8 +114,9 @@ dsh plugin --profile <你的 profile> add dsh-model-fleet
   块。这类能力需要单独的 driver，属于后续版本。
 - **不做自动降级。** 主模型不会因为调用失败就默默换一个模型重试；失败会作为错误返回，
   由主模型决定怎么办。
-- **台账是进程内的。** 重启清空。
-- **面板目前是只读的。** 改成员要编辑配置。写入面板在计划里。
+- **台账是进程内的。** 重启清空，面板上的「最近委派」只是本进程发生过什么。
+- **面板不能改 `maxTokens` / `temperature` 这些高级字段。** 表单只管 id、名称、provider、
+  model、说明；其余字段编辑时会原样保留，想改就手写 YAML。
 
 ## 兼容性
 
@@ -127,9 +135,9 @@ npm test        # 两套不依赖 DSH 的冒烟测试
 ```
 
 `test/host.test.mjs` 用假的 ctx 跑 `apply()`：配置规整、工具 schema 落在 harness 支持的
-子集里、委派循环、名册文本、路由鉴权、缺服务/集成抛错时不外溢。
+子集里、委派循环、名册文本、路由鉴权、写入校验、缺服务/集成抛错时不外溢。
 `test/client.test.mjs` 用迷你 React 跑 client bundle：bundle id、中英字典键对齐、
-两个 slot 注册、图标尺寸、页面正常/空/错误三态。
+两个 slot 注册、图标尺寸、页面正常/空/错误三态、以及加改删的整条交互。
 
 本地装了之后，改 `lib/` 里的文件需要重启 DSH 才会加载新的 JS 模块代——**改配置不用**，
 profile 的 patch 层是热生效的。
