@@ -120,14 +120,19 @@ range 里的预发布标识只在同一 `major.minor.patch` 上生效。
 
 ## 开发
 
-不需要构建。`lib/client.js` 是手写的 `window.__ModuleLoader__.load` 工厂，宿主直接读它：
+不需要构建。`lib/client.js` 是手写的 `window.__ModuleLoader__.load` 工厂，宿主直接读它。
 
 ```sh
-node --check lib/index.js
-node --check lib/client.js
+npm test        # 两套不依赖 DSH 的冒烟测试
 ```
 
-本地装了之后，改 `lib/` 里的文件需要重启 DSH 才会加载新的 JS 模块代。
+`test/host.test.mjs` 用假的 ctx 跑 `apply()`：配置规整、工具 schema 落在 harness 支持的
+子集里、委派循环、名册文本、路由鉴权、缺服务/集成抛错时不外溢。
+`test/client.test.mjs` 用迷你 React 跑 client bundle：bundle id、中英字典键对齐、
+两个 slot 注册、图标尺寸、页面正常/空/错误三态。
+
+本地装了之后，改 `lib/` 里的文件需要重启 DSH 才会加载新的 JS 模块代——**改配置不用**，
+profile 的 patch 层是热生效的。
 
 ## License
 

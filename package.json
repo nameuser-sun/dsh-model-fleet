@@ -22,6 +22,9 @@
   "engines": {
     "dsh": ">=0.2.1-rc.1 <0.3.0-0"
   },
+  "scripts": {
+    "test": "node test/host.test.mjs && node test/client.test.mjs"
+  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
