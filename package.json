@@ -6,11 +6,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/user-sun/dsh-model-fleet.git"
+    "url": "git+https://github.com/nameuser-sun/dsh-model-fleet.git"
   },
-  "homepage": "https://github.com/user-sun/dsh-model-fleet#readme",
+  "homepage": "https://github.com/nameuser-sun/dsh-model-fleet#readme",
   "bugs": {
-    "url": "https://github.com/user-sun/dsh-model-fleet/issues"
+    "url": "https://github.com/nameuser-sun/dsh-model-fleet/issues"
   },
   "keywords": [
     "dsh",
